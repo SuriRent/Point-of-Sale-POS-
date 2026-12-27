@@ -9,7 +9,8 @@ class Product {
   final String id;
   final String name;
   final double price;
-  Product(this.id, this.name, this.price);
+  final String? barcode;
+  Product(this.id, this.name, this.price, [this.barcode]);
 }
 
 class CartLine {
@@ -32,13 +33,16 @@ class Db {
     final dir = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dir, 'pos.db'),
-      version: 1,
+      version: 2,
       onCreate: (db, _) async {
         await db.execute(
-            'CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL, price REAL NOT NULL)');
+            'CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL, price REAL NOT NULL, barcode TEXT)');
         await db.execute('''CREATE TABLE sales(
           id TEXT PRIMARY KEY, total REAL NOT NULL, currency TEXT NOT NULL,
           sold_at TEXT NOT NULL, payload TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)''');
+      },
+      onUpgrade: (db, oldV, _) async {
+        if (oldV < 2) await db.execute('ALTER TABLE products ADD COLUMN barcode TEXT');
       },
     );
   }
@@ -46,12 +50,13 @@ class Db {
   Future<List<Product>> products() async {
     final rows = await _db.query('products', orderBy: 'name');
     return rows
-        .map((r) => Product(r['id'] as String, r['name'] as String, (r['price'] as num).toDouble()))
+        .map((r) => Product(r['id'] as String, r['name'] as String,
+            (r['price'] as num).toDouble(), r['barcode'] as String?))
         .toList();
   }
 
-  Future<void> addProduct(String name, double price) => _db
-      .insert('products', {'id': const Uuid().v4(), 'name': name, 'price': price});
+  Future<void> addProduct(String name, double price, [String? barcode]) => _db.insert(
+      'products', {'id': const Uuid().v4(), 'name': name, 'price': price, 'barcode': barcode});
 
   Future<void> deleteProduct(String id) =>
       _db.delete('products', where: 'id = ?', whereArgs: [id]);

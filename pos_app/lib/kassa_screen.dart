@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'db.dart';
 import 'license_service.dart';
+import 'printer_service.dart';
 import 'sync_service.dart';
 
 String money(double v) => 'SRD ${v.toStringAsFixed(2)}';
@@ -16,6 +18,10 @@ class KassaScreen extends StatefulWidget {
 
 class _KassaScreenState extends State<KassaScreen> {
   late final SyncService syncSvc = SyncService(widget.lic);
+  final printer = PrinterService();
+  PrinterConfig? cfg;
+  final scanCtl = TextEditingController();
+  final scanFocus = FocusNode();
   List<Product> products = [];
   final Map<String, CartLine> cart = {};
   int pending = 0;
@@ -26,6 +32,7 @@ class _KassaScreenState extends State<KassaScreen> {
   @override
   void initState() {
     super.initState();
+    printer.init().then((_) => cfg = printer.load());
     _reload();
     _sync();
     timer = Timer.periodic(const Duration(minutes: 2), (_) => _sync());
@@ -34,7 +41,27 @@ class _KassaScreenState extends State<KassaScreen> {
   @override
   void dispose() {
     timer?.cancel();
+    scanCtl.dispose();
+    scanFocus.dispose();
     super.dispose();
+  }
+
+  void _snack(String m) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  // Een barcodescanner typt de code en sluit af met Enter.
+  void _scan(String code) {
+    final c = code.trim();
+    scanCtl.clear();
+    scanFocus.requestFocus();
+    if (c.isEmpty) return;
+    final hit = products.where((p) => p.barcode == c);
+    if (hit.isEmpty) {
+      _snack('Onbekende barcode: $c');
+    } else {
+      _add(hit.first);
+    }
   }
 
   Future<void> _reload() async {
@@ -75,19 +102,121 @@ class _KassaScreenState extends State<KassaScreen> {
       return;
     }
     final lines = cart.values.toList();
-    await Db.instance.saveSale(lines);
     final paid = total;
+    final when = DateTime.now();
+    await Db.instance.saveSale(lines);
     setState(() => cart.clear());
     await _reload();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Verkoop opgeslagen: ${money(paid)}')));
+    _snack('Verkoop opgeslagen: ${money(paid)}');
+    final c = cfg;
+    if (c != null && c.type != PrinterType.none) {
+      try {
+        await printer.printBytes(c, printer.buildReceipt(c, lines, paid, when));
+      } catch (e) {
+        _snack('Bon printen mislukt: ${e.toString().replaceFirst('Exception: ', '')}');
+      }
     }
+    scanFocus.requestFocus();
     _sync();
+  }
+
+  Future<void> _printerDialog() async {
+    final c = cfg ?? printer.load();
+    var type = c.type;
+    final address = TextEditingController(text: c.address);
+    final shop = TextEditingController(text: c.shopName);
+    var drawer = c.openDrawer;
+    var width = c.width;
+    List<dynamic> paired = [];
+    if (Platform.isAndroid) {
+      try { paired = await printer.pairedBluetooth(); } catch (_) {}
+    }
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Printer & winkel'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: shop, decoration: const InputDecoration(labelText: 'Winkelnaam op bon')),
+              DropdownButtonFormField<PrinterType>(
+                value: type,
+                decoration: const InputDecoration(labelText: 'Printer'),
+                items: const [
+                  DropdownMenuItem(value: PrinterType.none, child: Text('Geen')),
+                  DropdownMenuItem(value: PrinterType.network, child: Text('Netwerk (IP)')),
+                  DropdownMenuItem(value: PrinterType.windows, child: Text('Windows (gedeelde printer)')),
+                  DropdownMenuItem(value: PrinterType.bluetooth, child: Text('Bluetooth (Android)')),
+                ],
+                onChanged: (v) => setD(() => type = v ?? PrinterType.none),
+              ),
+              if (type == PrinterType.bluetooth && paired.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  decoration: const InputDecoration(labelText: 'Gekoppelde printer'),
+                  value: paired.any((b) => b.macAdress == address.text) ? address.text : null,
+                  items: paired
+                      .map<DropdownMenuItem<String>>((b) => DropdownMenuItem(value: b.macAdress as String, child: Text(b.name as String)))
+                      .toList(),
+                  onChanged: (v) => setD(() => address.text = v ?? ''),
+                )
+              else if (type != PrinterType.none)
+                TextField(
+                  controller: address,
+                  decoration: InputDecoration(
+                    labelText: switch (type) {
+                      PrinterType.network => 'IP-adres (bv. 192.168.1.50 of 192.168.1.50:9100)',
+                      PrinterType.windows => 'Gedeelde printernaam',
+                      _ => 'Bluetooth MAC-adres',
+                    },
+                  ),
+                ),
+              DropdownButtonFormField<int>(
+                value: width,
+                decoration: const InputDecoration(labelText: 'Papierbreedte'),
+                items: const [
+                  DropdownMenuItem(value: 32, child: Text('58 mm')),
+                  DropdownMenuItem(value: 42, child: Text('80 mm')),
+                  DropdownMenuItem(value: 48, child: Text('80 mm (klein lettertype)')),
+                ],
+                onChanged: (v) => setD(() => width = v ?? 42),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Kassalade openen'),
+                value: drawer,
+                onChanged: (v) => setD(() => drawer = v),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuleren')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Opslaan')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final next = PrinterConfig(type, address.text.trim(), shop.text.trim().isEmpty ? 'Mijn Winkel' : shop.text.trim(), drawer, width);
+    await printer.save(next);
+    cfg = next;
+    if (type != PrinterType.none) {
+      try {
+        final t = [
+          ...printer.buildReceipt(next, [CartLine(Product('t', 'Testbon', 1.0), 1)], 1.0, DateTime.now())
+        ];
+        await printer.printBytes(next, t);
+        _snack('Testbon verzonden');
+      } catch (e) {
+        _snack('Printen mislukt: ${e.toString().replaceFirst('Exception: ', '')}');
+      }
+    }
   }
 
   Future<void> _addProductDialog() async {
     final name = TextEditingController();
     final price = TextEditingController();
+    final barcode = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -98,6 +227,7 @@ class _KassaScreenState extends State<KassaScreen> {
               controller: price,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(labelText: 'Prijs (SRD)')),
+          TextField(controller: barcode, decoration: const InputDecoration(labelText: 'Barcode (optioneel, scan hier)')),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuleren')),
@@ -106,10 +236,12 @@ class _KassaScreenState extends State<KassaScreen> {
       ),
     );
     final v = double.tryParse(price.text.replaceAll(',', '.'));
+    final code = barcode.text.trim();
     if (ok == true && name.text.trim().isNotEmpty && v != null && v >= 0) {
-      await Db.instance.addProduct(name.text.trim(), v);
+      await Db.instance.addProduct(name.text.trim(), v, code.isEmpty ? null : code);
       await _reload();
     }
+    scanFocus.requestFocus();
   }
 
   Future<void> _deleteProduct(Product p) async {
@@ -122,9 +254,24 @@ class _KassaScreenState extends State<KassaScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Kassa'),
+        title: SizedBox(
+          width: 260,
+          child: TextField(
+            controller: scanCtl,
+            focusNode: scanFocus,
+            autofocus: true,
+            onSubmitted: _scan,
+            decoration: const InputDecoration(
+              hintText: 'Scan barcode…',
+              prefixIcon: Icon(Icons.qr_code_scanner),
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
         actions: [
           Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text('Vandaag: ${money(today)}'))),
+          IconButton(tooltip: 'Printer & winkel', onPressed: _printerDialog, icon: const Icon(Icons.print)),
           IconButton(tooltip: 'Synchroniseren', onPressed: _sync, icon: Badge(isLabelVisible: pending > 0, label: Text('$pending'), child: const Icon(Icons.sync))),
           IconButton(tooltip: 'Product toevoegen', onPressed: _addProductDialog, icon: const Icon(Icons.add)),
         ],

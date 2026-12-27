@@ -30,5 +30,10 @@ flutter build windows   # .exe
 flutter build apk       # .apk
 ```
 
+## Bonprinter & barcode
+- **Barcode**: een USB/Bluetooth-scanner die als toetsenbord werkt, scant in het veld bovenaan; de barcode van een product vul je in bij "Nieuw product".
+- **Printer** (knop 🖨 in de kassa, ESC/POS, 58/80 mm, optioneel kassalade): netwerkprinter via IP (poort 9100), Windows USB-printer via *delen* (printernaam), of Bluetooth op Android. Na het opslaan wordt een testbon geprint.
+- Android Bluetooth: na `flutter create` voeg in `android/app/src/main/AndroidManifest.xml` de rechten `BLUETOOTH`, `BLUETOOTH_ADMIN`, `BLUETOOTH_CONNECT` en `BLUETOOTH_SCAN` toe, en koppel de printer eerst in de Android-instellingen.
+
 ## Volgende stappen
-Bonprinter (ESC/POS), barcode, voorraad, rapporten.
+Voorraad, rapporten, andere betaalmethoden, camera-barcodescan.
