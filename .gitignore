@@ -4,3 +4,4 @@ dist
 .dart_tool
 build
 *.pem
+.next

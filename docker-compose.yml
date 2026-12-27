@@ -24,5 +24,15 @@ services:
     expose:
       - "3000"
 
+  admin:
+    build: ./admin
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      API_URL: http://backend:3000
+    expose:
+      - "3001"
+
 volumes:
   pgdata:

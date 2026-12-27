@@ -1,13 +1,14 @@
 # POS Suriname — SaaS + offline-first POS
 
 - `backend/` NestJS + PostgreSQL: tenants, abonnementen, apparaten, licentietokens (RS256), verkoop-sync
+- `admin/` Next.js beheerportaal (inloggen met `ADMIN_EMAIL`/`ADMIN_PASSWORD`): klanten, plannen, abonnement verlengen/blokkeren
 - `pos_app/` Flutter (Windows .exe + Android .apk): offline licentiecontrole
 - `docker-compose.yml` voor Coolify
 
 ## Deploy op Coolify
 1. New Resource → Docker Compose → deze repo.
 2. Zet de variabelen uit `.env.example` in Coolify (Environment Variables).
-3. Geef service `backend` een domein (poort 3000), bv. `api.jouwdomein.sr`.
+3. Geef service `backend` een domein (poort 3000), bv. `api.jouwdomein.sr`, en service `admin` (poort 3001), bv. `admin.jouwdomein.sr`.
 4. Sleutelpaar genereren (PowerShell/OpenSSL):
    `openssl genpkey -algorithm RSA -out priv.pem -pkeyopt rsa_keygen_bits:2048`
    `openssl rsa -in priv.pem -pubout -out pub.pem`
