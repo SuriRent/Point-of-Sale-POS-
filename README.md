@@ -2,7 +2,7 @@
 
 - `backend/` NestJS + PostgreSQL: tenants, abonnementen, apparaten, licentietokens (RS256), verkoop-sync
 - `admin/` Next.js beheerportaal (inloggen met `ADMIN_EMAIL`/`ADMIN_PASSWORD`): klanten, plannen, abonnement verlengen/blokkeren
-- `pos_app/` Flutter (Windows .exe + Android .apk): offline licentiecontrole
+- `pos_app/` Flutter (Windows .exe + Android .apk): offline licentiecontrole, kassa met lokale SQLite (producten, winkelmand, contant afrekenen) en automatische sync (elke 2 min en na elke verkoop; lange druk op een product = verwijderen)
 - `docker-compose.yml` voor Coolify
 
 ## Deploy op Coolify
@@ -31,4 +31,4 @@ flutter build apk       # .apk
 ```
 
 ## Volgende stappen
-Kassa-UI + SQLite (producten, verkopen), sync-wachtrij, bonprinter, Next.js admin-portaal.
+Bonprinter (ESC/POS), barcode, voorraad, rapporten.

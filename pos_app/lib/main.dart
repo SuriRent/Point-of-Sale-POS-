@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
+import 'db.dart';
+import 'kassa_screen.dart';
 import 'license_service.dart';
 
-void main() => runApp(const PosApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Db.instance.init();
+  runApp(const PosApp());
+}
 
 class PosApp extends StatelessWidget {
   const PosApp({super.key});
@@ -48,7 +54,9 @@ class _GateState extends State<Gate> {
   @override
   Widget build(BuildContext context) {
     if (!ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (state?.valid == true) return const KassaScreen();
+    if (state?.valid == true) {
+      return KassaScreen(lic: lic, onLicenseLost: () => setState(() => state = lic.check()));
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Activeren')),
       body: Padding(
@@ -63,12 +71,4 @@ class _GateState extends State<Gate> {
       ),
     );
   }
-}
-
-class KassaScreen extends StatelessWidget {
-  const KassaScreen({super.key});
-  @override
-  Widget build(BuildContext context) => const Scaffold(
-        body: Center(child: Text('Kassa (TODO: producten, winkelmand, SQLite, sync)')),
-      );
 }

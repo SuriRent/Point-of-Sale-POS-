@@ -12,12 +12,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
-import { IsEmail, IsString } from 'class-validator';
+import { IsBoolean, IsEmail, IsOptional, IsString } from 'class-validator';
 import { Plan, Tenant } from './entities';
 
 export class LoginDto {
   @IsEmail() email: string;
   @IsString() password: string;
+  @IsOptional() @IsBoolean() device?: boolean;
 }
 
 @Injectable()
@@ -54,10 +55,10 @@ export class AuthService implements OnModuleInit {
     if (!t || !(await bcrypt.compare(dto.password, t.passwordHash))) {
       throw new UnauthorizedException('Ongeldige inloggegevens');
     }
-    const accessToken = await this.jwt.signAsync({
-      sub: t.id,
-      isAdmin: t.isAdmin,
-    });
+    const accessToken = await this.jwt.signAsync(
+      { sub: t.id, isAdmin: t.isAdmin },
+      { expiresIn: dto.device && !t.isAdmin ? '30d' : '12h' },
+    );
     return { accessToken, tenant: { id: t.id, name: t.name, isAdmin: t.isAdmin } };
   }
 }

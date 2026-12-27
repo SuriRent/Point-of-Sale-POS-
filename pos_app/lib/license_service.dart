@@ -31,14 +31,25 @@ class LicenseService {
   Future<void> login(String email, String password) async {
     final r = await http.post(Uri.parse('$apiBase/auth/login'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'password': password}));
+        body: jsonEncode({'email': email, 'password': password, 'device': true}));
     if (r.statusCode >= 300) throw Exception('Inloggen mislukt');
     accessToken = jsonDecode(r.body)['accessToken'];
+    await _p.setString('accessToken', accessToken!);
+  }
+
+  String? get savedAccessToken => _p.getString('accessToken');
+
+  /// Stil verversen van het licentietoken zodra er internet is; fouten (offline) worden genegeerd.
+  Future<void> refresh() async {
+    if (savedAccessToken == null) return;
+    try {
+      await activate();
+    } catch (_) {}
   }
 
   /// Online: haal nieuw licentietoken + publieke sleutel op en bewaar ze.
   Future<LicenseState> activate({String name = 'Kassa'}) async {
-    final auth = {'Authorization': 'Bearer $accessToken'};
+    final auth = {'Authorization': 'Bearer ${accessToken ?? savedAccessToken}'};
     final key = await http.get(Uri.parse('$apiBase/license/public-key'));
     final r = await http.post(Uri.parse('$apiBase/license/activate'),
         headers: {...auth, 'Content-Type': 'application/json'},
